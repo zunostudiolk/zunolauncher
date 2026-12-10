@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -37,11 +39,14 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -92,6 +97,9 @@ private fun ZunoApp() {
     var page by remember { mutableStateOf("home") }
     var search by remember { mutableStateOf("") }
     var apps by remember { mutableStateOf(emptyList<LaunchableApp>()) }
+    var favouritePackages by remember {
+        mutableStateOf(prefs.getStringSet("home_favourites", emptySet())?.toSet() ?: emptySet())
+    }
 
     LaunchedEffect(Unit) {
         apps = withContext(Dispatchers.IO) {
@@ -147,6 +155,11 @@ private fun ZunoApp() {
                     "settings" -> SettingsPage(prefs)
                     else -> HomePage(
                         apps = apps,
+                        favouritePackages = favouritePackages,
+                        onSaveFavourites = { selected ->
+                            favouritePackages = selected
+                            prefs.edit().putStringSet("home_favourites", selected.toSet()).apply()
+                        },
                         onOpenApps = { page = "apps" },
                         onOpenSettings = { page = "settings" },
                         onLaunch = { packageName ->
@@ -165,6 +178,8 @@ private fun ZunoApp() {
 @Composable
 private fun HomePage(
     apps: List<LaunchableApp>,
+    favouritePackages: Set<String>,
+    onSaveFavourites: (Set<String>) -> Unit,
     onOpenApps: () -> Unit,
     onOpenSettings: () -> Unit,
     onLaunch: (String) -> Unit
@@ -174,6 +189,16 @@ private fun HomePage(
         in 5..11 -> "Good morning"
         in 12..17 -> "Good afternoon"
         else -> "Good evening"
+    }
+
+    var showFavouritePicker by remember { mutableStateOf(false) }
+    if (showFavouritePicker) {
+        FavouritePickerDialog(
+            apps = apps,
+            selectedPackages = favouritePackages,
+            onDismiss = { showFavouritePicker = false },
+            onSave = { selected -> onSaveFavourites(selected); showFavouritePicker = false }
+        )
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -211,10 +236,13 @@ private fun HomePage(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("Favourites", color = Ice, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text("All apps  →", color = Accent, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onOpenApps))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Edit", color = Accent, fontSize = 12.sp, modifier = Modifier.clickable { showFavouritePicker = true }.padding(end = 14.dp))
+                Text("All apps  →", color = Accent, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onOpenApps))
+            }
         }
 
-        val favourites = apps.take(4)
+        val favourites = apps.filter { it.packageName in favouritePackages }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             favourites.forEach { app ->
                 Column(
@@ -227,7 +255,7 @@ private fun HomePage(
                 }
             }
             if (favourites.isEmpty()) {
-                Text("Your installed apps will appear here", color = Muted, fontSize = 12.sp)
+                Text("Tap Edit to choose your favourite apps", color = Muted, fontSize = 12.sp)
             }
         }
 
@@ -242,6 +270,54 @@ private fun HomePage(
             }
         }
     }
+}
+
+
+@Composable
+private fun FavouritePickerDialog(
+    apps: List<LaunchableApp>,
+    selectedPackages: Set<String>,
+    onDismiss: () -> Unit,
+    onSave: (Set<String>) -> Unit
+) {
+    var selected by remember { mutableStateOf(selectedPackages.toSet()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Choose favourites") },
+        text = {
+            if (apps.isEmpty()) {
+                Text("Your installed apps are still loading.")
+            } else {
+                LazyColumn {
+                    lazyItems(apps, key = { it.packageName }) { app ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                selected = if (app.packageName in selected) selected - app.packageName
+                                else selected + app.packageName
+                            }.padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AppIcon(app.icon, 34)
+                            Text(app.label, modifier = Modifier.weight(1f).padding(start = 12.dp), maxLines = 1)
+                            Checkbox(
+                                checked = app.packageName in selected,
+                                onCheckedChange = { checked ->
+                                    selected = if (checked) selected + app.packageName else selected - app.packageName
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(selected) }) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 @Composable
